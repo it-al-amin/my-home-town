@@ -34,8 +34,6 @@ backend/.data/
 backend/**/uploads/
 backend/**/bin/
 backend/**/obj/
-identity/**/bin/
-identity/**/obj/
 appsettings.Local.json
 *.user
 

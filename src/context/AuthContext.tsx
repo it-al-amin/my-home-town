@@ -12,8 +12,8 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-/** Session state for the CMS. Identity is owned by the shared identity database; this only mirrors
- *  the logged-in user's name, roles and Netrokona permissions returned by the API (UI hints only:
+/** Session state for the CMS. Staff accounts live in the API's database; this only mirrors
+ *  the logged-in user's name, roles and permissions returned by the API (UI hints only:
  *  the server re-checks every permission on every request). */
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [me, setMe] = useState<Me | null>(null);

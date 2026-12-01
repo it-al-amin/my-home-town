@@ -10,7 +10,6 @@ using NetrokonaCms.Api.Domain;
 using NetrokonaCms.Api.Dtos;
 using NetrokonaCms.Api.Security;
 using NetrokonaCms.Api.Services;
-using SharedIdentity.Core;
 
 namespace NetrokonaCms.Api.Controllers;
 
@@ -18,25 +17,24 @@ namespace NetrokonaCms.Api.Controllers;
 public class AuthController : ControllerBase
 {
     private readonly IdentityService _ids;
-    private readonly ApplicationAccessService _access;
     private readonly AccessLoader _loader;
     private readonly NetrokonaDbContext _db;
     private readonly AuditService _audit;
-    public AuthController(IdentityService ids, ApplicationAccessService access, AccessLoader loader, NetrokonaDbContext db, AuditService audit)
-    { _ids = ids; _access = access; _loader = loader; _db = db; _audit = audit; }
+    public AuthController(IdentityService ids, AccessLoader loader, NetrokonaDbContext db, AuditService audit)
+    { _ids = ids; _loader = loader; _db = db; _audit = audit; }
 
-    /// <summary>Verifies the credentials against the SHARED user table and requires membership of the Netrokona application.
-    /// The cookie carries only the user id + security stamp; roles/permissions are loaded from the shared DB per request.</summary>
+    /// <summary>Verifies the credentials of a staff account (active, confirmed, at least one role).
+    /// The cookie carries only the user id + security stamp; roles/permissions are re-read from the database per request.</summary>
     [HttpPost("login"), EnableRateLimiting("login")]
     public async Task<IActionResult> Login(LoginRequest r, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(r.Email) || string.IsNullOrEmpty(r.Password) || r.Password.Length > 200)
             return Unauthorized(new { message = "Invalid email or password." });
-        var res = await _ids.AuthenticateAsync(NetrokonaApp.Key, r.Email, r.Password, _access, ct);
+        var res = await _ids.AuthenticateAsync(r.Email, r.Password, ct);
         // the specific reason is audited but never revealed to the client (no account enumeration)
         _audit.Add(res.Succeeded ? "auth.login" : "auth.login_failed", "Auth", res.Access?.UserId, res.Succeeded ? null : res.Failure.ToString(), res.Access?.UserId);
         await _db.SaveChangesAsync(ct);
-        if (!res.Succeeded) return Unauthorized(new { message = "Invalid email or password, or no access to this application." });
+        if (!res.Succeeded) return Unauthorized(new { message = "Invalid email or password." });
 
         var a = res.Access!;
         _loader.Invalidate(a.UserId);

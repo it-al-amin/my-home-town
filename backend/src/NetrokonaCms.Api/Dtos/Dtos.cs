@@ -91,7 +91,8 @@ public record ApproveRequest(bool Publish, string? InternalRemark, string? Publi
 
 public record ContentWriteRequest(ContentFields Fields, bool? IsActive, int? Version);
 
-public record MemberAssignRequest(Guid UserId);
+public record MemberCreateRequest(string FullName, string Email, string Password, string? Phone, string[]? Roles);
+public record PasswordResetRequest(string Password);
 public record MemberRolesRequest(string[] Roles);
 public record RolePermissionsRequest(string[] Permissions);
 public record LoginRequest(string Email, string Password);

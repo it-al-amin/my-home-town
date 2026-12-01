@@ -2,9 +2,9 @@ using System.Text.Json.Serialization;
 
 namespace NetrokonaCms.Api.Domain;
 
-// NOTE: this database holds Netrokona business data only. There is NO user/password table here.
-// Every *By / UserId column is the GUID of a user in the shared identity database (no cross-database FK;
-// existence is validated in code and display names are resolved from the shared DB on read).
+// NOTE: staff accounts (Users, Roles, ...) are in Domain/Identity.cs; this file holds the business data.
+// Every *By / UserId column is the Id of a staff account in the Users table (kept as a plain GUID, without a foreign
+// key, so audit and review history survive even if an account is ever removed).
 
 public enum ContentType { Place, Institution, HealthFacility, GovernmentOffice, EmergencyService, News, Event, Info }
 public enum PublishState { Draft, Published, Archived }
@@ -67,7 +67,7 @@ public class MediaAsset
     public string? Credit { get; set; }
     public MediaStatus Status { get; set; } = MediaStatus.Pending;
     public bool IsCover { get; set; }
-    public Guid? UploadedBy { get; set; }      // shared-identity user, null for anonymous public uploads
+    public Guid? UploadedBy { get; set; }      // staff account, null for anonymous public uploads
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
     [JsonIgnore] public ContentItem? ContentItem { get; set; }
 }
@@ -108,7 +108,7 @@ public class ReviewEvent
     public Guid SubmissionId { get; set; }
     public SubmissionStatus? FromStatus { get; set; }
     public SubmissionStatus ToStatus { get; set; }
-    public Guid? ReviewerId { get; set; }          // shared-identity user; null = the submitter / system
+    public Guid? ReviewerId { get; set; }          // staff account; null = the submitter / system
     public string? InternalRemark { get; set; }    // staff only
     public string? PublicNote { get; set; }        // shown to the submitter
     public DateTime AtUtc { get; set; } = DateTime.UtcNow;
@@ -139,6 +139,6 @@ public class Comment
     public CommentStatus Status { get; set; } = CommentStatus.Pending;
     public string ClientIpHash { get; set; } = "";
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
-    public Guid? ReviewedBy { get; set; }          // shared-identity user
+    public Guid? ReviewedBy { get; set; }          // staff account
     public DateTime? ReviewedAtUtc { get; set; }
 }

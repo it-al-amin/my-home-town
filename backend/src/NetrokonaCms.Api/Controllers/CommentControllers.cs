@@ -6,7 +6,6 @@ using NetrokonaCms.Api.Data;
 using NetrokonaCms.Api.Domain;
 using NetrokonaCms.Api.Security;
 using NetrokonaCms.Api.Services;
-using SharedIdentity.Core;
 using P = NetrokonaCms.Api.Security.NetrokonaApp.P;
 
 namespace NetrokonaCms.Api.Controllers;

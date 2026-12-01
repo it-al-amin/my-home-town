@@ -281,32 +281,51 @@ public class WorkflowTests : IDisposable
     }
 
     [Fact]
-    public async Task Superadmin_manages_members_of_this_application_without_creating_or_duplicating_accounts()
+    public async Task Superadmin_creates_and_manages_staff_accounts()
     {
         var boss = await _h.CreateMember("boss@example.com", "SuperAdmin");
-        var target = await _h.CreateGlobalUser("target@example.com");
         await _h.CreateMember("adm@example.com", "Admin");
-        var before = await _h.CountGlobalUsers();
         var bossC = await _h.LoginAs("boss@example.com");
         var admC = await _h.LoginAs("adm@example.com");
 
         Assert.Equal(HttpStatusCode.Forbidden, (await admC.GetAsync("/api/admin/members")).StatusCode);          // Admin is not SuperAdmin
-        Assert.Equal(HttpStatusCode.NotFound, (await bossC.GetAsync("/api/admin/members/lookup?email=ghost@example.com")).StatusCode);
-        var look = await Json(await bossC.GetAsync("/api/admin/members/lookup?email=TARGET@example.com"));
-        Assert.False(look.GetProperty("isMember").GetBoolean());
+        Assert.Equal(HttpStatusCode.Forbidden, (await admC.PostAsJsonAsync("/api/admin/members", new { fullName = "X", email = "x@example.com", password = Password })).StatusCode);
 
-        var a1 = await Json(await bossC.PostAsJsonAsync("/api/admin/members", new { userId = target.Id }));
-        var a2 = await Json(await bossC.PostAsJsonAsync("/api/admin/members", new { userId = target.Id }));
-        Assert.True(a1.GetProperty("assigned").GetBoolean());
-        Assert.False(a2.GetProperty("assigned").GetBoolean());                                                  // no duplicate
-        Assert.Equal(HttpStatusCode.NotFound, (await bossC.PostAsJsonAsync("/api/admin/members", new { userId = Guid.NewGuid() })).StatusCode);
-        Assert.Equal(before, await _h.CountGlobalUsers());                                                      // no account was created
+        // create (with roles) -> can sign in straight away
+        var created = await bossC.PostAsJsonAsync("/api/admin/members", new { fullName = "New Editor", email = "new@example.com", password = Password, roles = new[] { "Editor" } });
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+        var newId = (await Json(created)).GetProperty("userId").GetGuid();
+        Assert.Equal(HttpStatusCode.OK, (await (await _h.LoginAs("new@example.com")).GetAsync("/api/admin/content")).StatusCode);
 
-        Assert.Equal(HttpStatusCode.NoContent, (await bossC.PutAsJsonAsync($"/api/admin/members/{target.Id}/roles", new { roles = new[] { "Editor" } })).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await bossC.PutAsJsonAsync($"/api/admin/members/{target.Id}/roles", new { roles = new[] { "BillingAdmin" } })).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict, (await bossC.PutAsJsonAsync($"/api/admin/members/{boss.Id}/roles", new { roles = new[] { "Editor" } })).StatusCode);   // last SuperAdmin
+        // duplicates (case-insensitive) and weak passwords are refused; nothing extra is created
+        var before = await _h.CountUsers();
+        Assert.Equal(HttpStatusCode.Conflict, (await bossC.PostAsJsonAsync("/api/admin/members", new { fullName = "Dup", email = "NEW@example.com", password = Password })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await bossC.PostAsJsonAsync("/api/admin/members", new { fullName = "Weak", email = "weak@example.com", password = "short" })).StatusCode);
+        Assert.Equal(before, await _h.CountUsers());
+
+        var list = await Json(await bossC.GetAsync("/api/admin/members"));
+        var row = list.EnumerateArray().First(m => m.GetProperty("email").GetString() == "new@example.com");
+        Assert.True(row.GetProperty("isActive").GetBoolean());
+        Assert.Equal("Editor", row.GetProperty("roles")[0].GetString());
+
+        // roles
+        Assert.Equal(HttpStatusCode.NoContent, (await bossC.PutAsJsonAsync($"/api/admin/members/{newId}/roles", new { roles = new[] { "Moderator" } })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await bossC.PutAsJsonAsync($"/api/admin/members/{newId}/roles", new { roles = new[] { "BillingAdmin" } })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await bossC.PutAsJsonAsync($"/api/admin/members/{Guid.NewGuid()}/roles", new { roles = new[] { "Editor" } })).StatusCode);
+
+        // the last SuperAdmin can be neither demoted nor deactivated
+        Assert.Equal(HttpStatusCode.Conflict, (await bossC.PutAsJsonAsync($"/api/admin/members/{boss.Id}/roles", new { roles = new[] { "Editor" } })).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await bossC.DeleteAsync($"/api/admin/members/{boss.Id}")).StatusCode);
 
+        // password reset: old password stops working, the session of that user ends, the new one works
+        var newC = await _h.LoginAs("new@example.com");
+        Assert.Equal(HttpStatusCode.BadRequest, (await bossC.PostAsJsonAsync($"/api/admin/members/{newId}/password", new { password = "weak" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await bossC.PostAsJsonAsync($"/api/admin/members/{newId}/password", new { password = "An0ther-Passw0rd" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await newC.GetAsync("/api/admin/content")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _h.Anonymous().PostAsJsonAsync("/api/auth/login", new { email = "new@example.com", password = Password })).StatusCode);
+        await _h.LoginAs("new@example.com", "An0ther-Passw0rd");
+
+        // role permissions
         var roles = await Json(await bossC.GetAsync("/api/admin/members/roles"));
         Assert.Contains("members.manage", roles.GetProperty("permissions").EnumerateArray().Select(x => x.GetString()));
         Assert.Equal(HttpStatusCode.NoContent, (await bossC.PutAsJsonAsync("/api/admin/members/roles/Editor/permissions", new { permissions = new[] { "content.view", "content.edit" } })).StatusCode);

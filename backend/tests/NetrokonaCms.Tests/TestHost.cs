@@ -5,8 +5,9 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using NetrokonaCms.Api.Security;
-using SharedIdentity.Core;
+using NetrokonaCms.Api.Data;
+using NetrokonaCms.Api.Domain;
+using NetrokonaCms.Api.Services;
 using SkiaSharp;
 
 [assembly: CollectionBehavior(DisableTestParallelization = true)]
@@ -26,7 +27,6 @@ public class Host : WebApplicationFactory<Program>, IDisposable
     }
 
     public string NetrokonaDb => Path.Combine(_dir, "netrokona.db");
-    public string SharedDb => Path.Combine(_dir, "shared.db");
 
     protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder builder)
     {
@@ -37,7 +37,6 @@ public class Host : WebApplicationFactory<Program>, IDisposable
             {
                 ["Database:Provider"] = "Sqlite",
                 ["ConnectionStrings:Netrokona"] = "Data Source=" + NetrokonaDb,
-                ["ConnectionStrings:SharedIdentity"] = "Data Source=" + SharedDb,
                 ["Uploads:Path"] = Path.Combine(_dir, "uploads"),
                 ["RateLimiting:LoginPerMinute"] = "1000", ["RateLimiting:SubmitPerHour"] = "1000", ["RateLimiting:TrackPerMinute"] = "1000",
                 ["Security:IpHashKey"] = "test-key",
@@ -53,8 +52,9 @@ public class Host : WebApplicationFactory<Program>, IDisposable
         try { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); Directory.Delete(_dir, true); } catch { /* best effort */ }
     }
 
-    // ---- shared-identity helpers (users are created in the SHARED database, as central tooling would) ----
-    public async Task<User> CreateGlobalUser(string email, bool confirmed = true)
+    // ---- account helpers (same database as everything else) ----
+    /// <summary>An account with NO roles (cannot sign in until it gets one).</summary>
+    public async Task<User> CreateUser(string email, bool confirmed = true)
     {
         using var s = Services.CreateScope();
         return await s.ServiceProvider.GetRequiredService<IdentityService>().CreateUserAsync("Test " + email, email, Password, emailConfirmed: confirmed);
@@ -62,18 +62,21 @@ public class Host : WebApplicationFactory<Program>, IDisposable
 
     public async Task<User> CreateMember(string email, params string[] roles)
     {
-        var u = await CreateGlobalUser(email);
-        using var s = Services.CreateScope();
-        var acc = s.ServiceProvider.GetRequiredService<ApplicationAccessService>();
-        await acc.AssignUserAsync(NetrokonaApp.Key, u.Id, null);
-        if (roles.Length > 0) await acc.SetUserRolesAsync(NetrokonaApp.Key, u.Id, roles, null);
+        var u = await CreateUser(email);
+        if (roles.Length > 0) await SetRoles(u.Id, roles);
         return u;
     }
 
-    public async Task<int> CountGlobalUsers()
+    public async Task SetRoles(Guid userId, params string[] roles)
     {
         using var s = Services.CreateScope();
-        return await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.CountAsync(s.ServiceProvider.GetRequiredService<SharedIdentityDbContext>().Users);
+        await s.ServiceProvider.GetRequiredService<AccessService>().SetUserRolesAsync(userId, roles, null);
+    }
+
+    public async Task<int> CountUsers()
+    {
+        using var s = Services.CreateScope();
+        return await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.CountAsync(s.ServiceProvider.GetRequiredService<NetrokonaDbContext>().Users);
     }
 
     public HttpClient Anonymous()

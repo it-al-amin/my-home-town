@@ -6,12 +6,11 @@ using NetrokonaCms.Api.Domain;
 using NetrokonaCms.Api.Dtos;
 using NetrokonaCms.Api.Security;
 using NetrokonaCms.Api.Services;
-using SharedIdentity.Core;
 using P = NetrokonaCms.Api.Security.NetrokonaApp.P;
 
 namespace NetrokonaCms.Api.Controllers;
 
-// Everything under /api/admin requires an authenticated shared-identity user who is a member of THIS application,
+// Everything under /api/admin requires a signed-in staff account (active, with at least one role),
 // plus the specific permission on each action. Public visitors never reach these routes.
 
 [ApiController, Route("api/admin/content")]
@@ -267,7 +266,7 @@ public class AdminMiscController : ControllerBase
         if (!string.IsNullOrWhiteSpace(entityId)) q = q.Where(a => a.EntityId == entityId);
         var total = await q.CountAsync(ct);
         var rows = await q.OrderByDescending(a => a.Id).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(ct);
-        var names = await _ids.GetDisplayAsync(rows.Where(r => r.UserId != null).Select(r => r.UserId!.Value), ct);   // resolved from the shared DB
+        var names = await _ids.GetDisplayAsync(rows.Where(r => r.UserId != null).Select(r => r.UserId!.Value), ct);
         return Ok(new
         {
             total, page, pageSize,
@@ -276,45 +275,37 @@ public class AdminMiscController : ControllerBase
     }
 }
 
-/// <summary>SuperAdmin tools: assign EXISTING shared users to this application and manage their Netrokona roles.
-/// Every call is scoped to the "netrokona" application key; no endpoint creates a global account or touches another application.</summary>
+/// <summary>Staff accounts: create, (de)activate, reset passwords, assign roles and edit role permissions.
+/// Visitors never get accounts; this is only for the people who run the site.</summary>
 [ApiController, Route("api/admin/members")]
 [Authorize(Policy = "perm:" + P.MembersManage)]
 public class AdminMembersController : ControllerBase
 {
-    private readonly ApplicationAccessService _access;
+    private readonly AccessService _access;
     private readonly IdentityService _ids;
     private readonly AccessLoader _loader;
     private readonly NetrokonaDbContext _db;
     private readonly AuditService _audit;
-    public AdminMembersController(ApplicationAccessService access, IdentityService ids, AccessLoader loader, NetrokonaDbContext db, AuditService audit)
+    public AdminMembersController(AccessService access, IdentityService ids, AccessLoader loader, NetrokonaDbContext db, AuditService audit)
     { _access = access; _ids = ids; _loader = loader; _db = db; _audit = audit; }
 
     [HttpGet]
-    public async Task<IActionResult> List(CancellationToken ct) => Ok(await _access.ListMembersAsync(NetrokonaApp.Key, ct));
+    public async Task<IActionResult> List(CancellationToken ct) => Ok(await _access.ListMembersAsync(ct));
 
-    /// <summary>Exact-email lookup of an existing global account (no directory browsing).</summary>
-    [HttpGet("lookup")]
-    public async Task<IActionResult> Lookup([FromQuery] string email, CancellationToken ct)
-    {
-        var u = string.IsNullOrWhiteSpace(email) ? null : await _ids.FindByEmailAsync(email, ct);
-        if (u is null) return NotFound(new { message = "No global account with that email. Accounts are created in the central identity system, not here." });
-        var members = await _access.ListMembersAsync(NetrokonaApp.Key, ct);
-        return Ok(new { userId = u.Id, u.FullName, u.Email, isActive = u.IsActive, isMember = members.Any(m => m.UserId == u.Id && m.MembershipActive) });
-    }
-
+    /// <summary>Creates a staff account (email counts as confirmed, since an administrator vouches for it) with its roles.</summary>
     [HttpPost]
-    public async Task<IActionResult> Assign(MemberAssignRequest r, CancellationToken ct)
+    public async Task<IActionResult> Create(MemberCreateRequest r, CancellationToken ct)
     {
         try
         {
-            var added = await _access.AssignUserAsync(NetrokonaApp.Key, r.UserId, User.Id(), ct);
-            _audit.Add(added ? "member.assign" : "member.assign_noop", "Member", r.UserId);
+            var u = await _ids.CreateUserAsync(r.FullName, r.Email, r.Password, r.Phone, emailConfirmed: true, ct);
+            if (r.Roles is { Length: > 0 }) await _access.SetUserRolesAsync(u.Id, r.Roles, User.Id(), ct);
+            _audit.Add("member.create", "Member", u.Id, $"{u.Email} roles={string.Join(",", r.Roles ?? Array.Empty<string>())}");
             await _db.SaveChangesAsync(ct);
-            _loader.Invalidate(r.UserId);
-            return Ok(new { assigned = added, message = added ? "User assigned to Netrokona." : "User was already assigned; nothing changed." });
+            return Ok(new { userId = u.Id, message = "Account created." });
         }
-        catch (KeyNotFoundException e) { return NotFound(new { message = e.Message }); }
+        catch (ArgumentException e) { return BadRequest(new { message = e.Message }); }
+        catch (InvalidOperationException e) { return Conflict(new { message = e.Message }); }
     }
 
     [HttpPut("{userId:guid}/roles")]
@@ -322,23 +313,31 @@ public class AdminMembersController : ControllerBase
     {
         try
         {
-            await _access.SetUserRolesAsync(NetrokonaApp.Key, userId, r.Roles ?? Array.Empty<string>(), User.Id(), ct);
+            await _access.SetUserRolesAsync(userId, r.Roles ?? Array.Empty<string>(), User.Id(), ct);
             _audit.Add("member.roles", "Member", userId, string.Join(",", r.Roles ?? Array.Empty<string>()));
             await _db.SaveChangesAsync(ct);
             _loader.Invalidate(userId);
             return NoContent();
         }
+        catch (KeyNotFoundException e) { return NotFound(new { message = e.Message }); }
         catch (ArgumentException e) { return BadRequest(new { message = e.Message }); }
         catch (InvalidOperationException e) { return Conflict(new { message = e.Message }); }
     }
 
+    /// <summary>Deactivates the account: its sessions end at once and it can no longer sign in. Nothing is deleted
+    /// (audit and review history keep pointing at it); it can be re-activated.</summary>
     [HttpDelete("{userId:guid}")]
-    public async Task<IActionResult> Remove(Guid userId, CancellationToken ct)
+    public Task<IActionResult> Deactivate(Guid userId, CancellationToken ct) => SetActive(userId, false, ct);
+
+    [HttpPost("{userId:guid}/activate")]
+    public Task<IActionResult> Activate(Guid userId, CancellationToken ct) => SetActive(userId, true, ct);
+
+    private async Task<IActionResult> SetActive(Guid userId, bool active, CancellationToken ct)
     {
         try
         {
-            await _access.RemoveUserAsync(NetrokonaApp.Key, userId, ct);
-            _audit.Add("member.remove", "Member", userId);
+            await _ids.SetActiveAsync(userId, active, ct);
+            _audit.Add(active ? "member.activate" : "member.deactivate", "Member", userId);
             await _db.SaveChangesAsync(ct);
             _loader.Invalidate(userId);
             return NoContent();
@@ -347,11 +346,27 @@ public class AdminMembersController : ControllerBase
         catch (InvalidOperationException e) { return Conflict(new { message = e.Message }); }
     }
 
+    /// <summary>Sets a new password for a staff member (e.g. forgotten password). Ends their current sessions.</summary>
+    [HttpPost("{userId:guid}/password")]
+    public async Task<IActionResult> ResetPassword(Guid userId, PasswordResetRequest r, CancellationToken ct)
+    {
+        try
+        {
+            await _ids.ChangePasswordAsync(userId, r.Password, ct);
+            _audit.Add("member.password_reset", "Member", userId);
+            await _db.SaveChangesAsync(ct);
+            _loader.Invalidate(userId);
+            return NoContent();
+        }
+        catch (KeyNotFoundException e) { return NotFound(new { message = e.Message }); }
+        catch (ArgumentException e) { return BadRequest(new { message = e.Message }); }
+    }
+
     [HttpGet("roles")]
     public async Task<IActionResult> Roles(CancellationToken ct) => Ok(new
     {
-        roles = (await _access.ListRolesAsync(NetrokonaApp.Key, ct)).Select(r => new { r.Name, r.Permissions, r.IsSystem }),
-        permissions = await _access.ListPermissionsAsync(NetrokonaApp.Key, ct),
+        roles = (await _access.ListRolesAsync(ct)).Select(r => new { r.Name, r.Permissions, r.IsSystem }),
+        permissions = await _access.ListPermissionsAsync(ct),
     });
 
     [HttpPut("roles/{role}/permissions"), Authorize(Policy = "perm:" + P.RolesManage)]
@@ -359,7 +374,7 @@ public class AdminMembersController : ControllerBase
     {
         try
         {
-            await _access.SetRolePermissionsAsync(NetrokonaApp.Key, role, r.Permissions ?? Array.Empty<string>(), ct);
+            await _access.SetRolePermissionsAsync(role, r.Permissions ?? Array.Empty<string>(), ct);
             _audit.Add("role.permissions", "Role", role, string.Join(",", r.Permissions ?? Array.Empty<string>()));
             await _db.SaveChangesAsync(ct);
             return NoContent();

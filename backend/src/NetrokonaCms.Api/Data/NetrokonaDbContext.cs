@@ -14,8 +14,57 @@ public class NetrokonaDbContext : DbContext
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<Comment> Comments => Set<Comment>();
 
+    // Staff accounts and access control (formerly a separate "shared identity" database)
+    public DbSet<User> Users => Set<User>();
+    public DbSet<Role> Roles => Set<Role>();
+    public DbSet<UserRole> UserRoles => Set<UserRole>();
+    public DbSet<Permission> Permissions => Set<Permission>();
+    public DbSet<RolePermission> RolePermissions => Set<RolePermission>();
+
     protected override void OnModelCreating(ModelBuilder b)
     {
+        // Table and column names match the former shared identity database, so its rows can be copied 1:1.
+        b.Entity<User>(e =>
+        {
+            e.ToTable("Users");
+            e.HasIndex(x => x.NormalizedEmail).IsUnique();
+            e.Property(x => x.FullName).HasMaxLength(200).IsRequired();
+            e.Property(x => x.Email).HasMaxLength(256).IsRequired();
+            e.Property(x => x.NormalizedEmail).HasMaxLength(256).IsRequired();
+            e.Property(x => x.PhoneNumber).HasMaxLength(32);
+            e.Property(x => x.PasswordHash).HasMaxLength(512).IsRequired();
+            e.Property(x => x.ProfileImageUrl).HasMaxLength(1024);
+            e.Property(x => x.SecurityStamp).HasMaxLength(64).IsRequired();
+        });
+        b.Entity<Role>(e =>
+        {
+            e.ToTable("Roles");
+            e.HasIndex(x => x.Name).IsUnique();
+            e.Property(x => x.Name).HasMaxLength(64).IsRequired();
+            e.Property(x => x.Description).HasMaxLength(500);
+        });
+        b.Entity<UserRole>(e =>
+        {
+            e.ToTable("UserRoles");
+            e.HasKey(x => new { x.UserId, x.RoleId });
+            e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Role).WithMany().HasForeignKey(x => x.RoleId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<Permission>(e =>
+        {
+            e.ToTable("Permissions");
+            e.HasIndex(x => x.Key).IsUnique();
+            e.Property(x => x.Key).HasMaxLength(100).IsRequired();
+            e.Property(x => x.Description).HasMaxLength(500);
+        });
+        b.Entity<RolePermission>(e =>
+        {
+            e.ToTable("RolePermissions");
+            e.HasKey(x => new { x.RoleId, x.PermissionId });
+            e.HasOne(x => x.Role).WithMany(r => r.RolePermissions).HasForeignKey(x => x.RoleId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Permission).WithMany().HasForeignKey(x => x.PermissionId).OnDelete(DeleteBehavior.Cascade);
+        });
+
         b.Entity<ContentItem>(e =>
         {
             e.ToTable("Content");

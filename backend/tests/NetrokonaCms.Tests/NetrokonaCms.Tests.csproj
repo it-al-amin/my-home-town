@@ -27,7 +27,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\NetrokonaCms.Api\NetrokonaCms.Api.csproj" />
-    <ProjectReference Include="..\..\..\identity\src\SharedIdentity.Core\SharedIdentity.Core.csproj" />
   </ItemGroup>
 
 </Project>

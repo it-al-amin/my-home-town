@@ -1,11 +1,6 @@
 using System.Net;
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Text.Json;
 using Microsoft.Data.Sqlite;
-using Microsoft.Extensions.DependencyInjection;
-using NetrokonaCms.Api.Security;
-using SharedIdentity.Core;
 using static NetrokonaCms.Tests.Host;
 
 namespace NetrokonaCms.Tests;
@@ -16,7 +11,7 @@ public class AuthTests : IDisposable
     public void Dispose() => _h.Dispose();
 
     [Fact]
-    public async Task Member_can_login_and_me_lists_this_applications_permissions_only()
+    public async Task Member_can_login_and_me_lists_their_roles_permissions_only()
     {
         await _h.CreateMember("ed@example.com", "Editor");
         var c = await _h.LoginAs("ed@example.com");
@@ -38,12 +33,12 @@ public class AuthTests : IDisposable
     }
 
     [Fact]
-    public async Task Failures_are_indistinguishable_and_global_user_without_membership_cannot_enter()
+    public async Task Failures_are_indistinguishable_and_account_without_roles_cannot_enter()
     {
-        await _h.CreateGlobalUser("outsider@example.com");               // exists in the shared DB, NOT a Netrokona member
+        await _h.CreateUser("noroles@example.com");                      // valid account, but no role
         await _h.CreateMember("ed@example.com", "Editor");
         var c = _h.Anonymous();
-        var a = await c.PostAsJsonAsync("/api/auth/login", new { email = "outsider@example.com", password = Password });
+        var a = await c.PostAsJsonAsync("/api/auth/login", new { email = "noroles@example.com", password = Password });
         var b = await c.PostAsJsonAsync("/api/auth/login", new { email = "ed@example.com", password = "wrong" });
         var d = await c.PostAsJsonAsync("/api/auth/login", new { email = "nobody@example.com", password = Password });
         Assert.All(new[] { a, b, d }, r => Assert.Equal(HttpStatusCode.Unauthorized, r.StatusCode));
@@ -54,25 +49,9 @@ public class AuthTests : IDisposable
     [Fact]
     public async Task Unconfirmed_email_cannot_login()
     {
-        var u = await _h.CreateGlobalUser("new@example.com", confirmed: false);
-        using (var s = _h.Services.CreateScope())
-            await s.ServiceProvider.GetRequiredService<ApplicationAccessService>().AssignUserAsync(NetrokonaApp.Key, u.Id, null);
+        var u = await _h.CreateUser("new@example.com", confirmed: false);
+        await _h.SetRoles(u.Id, "Editor");
         var r = await _h.Anonymous().PostAsJsonAsync("/api/auth/login", new { email = "new@example.com", password = Password });
-        Assert.Equal(HttpStatusCode.Unauthorized, r.StatusCode);
-    }
-
-    [Fact]
-    public async Task Superadmin_of_another_application_has_no_access_here()
-    {
-        var u = await _h.CreateGlobalUser("other@example.com");
-        using (var s = _h.Services.CreateScope())
-        {
-            var acc = s.ServiceProvider.GetRequiredService<ApplicationAccessService>();
-            await acc.EnsureApplicationAsync(new ApplicationDefinition("billing", "Billing", new[] { ("x", "x") }, new[] { new RoleDefinition("SuperAdmin", "all", new[] { "x" }) }));
-            await acc.AssignUserAsync("billing", u.Id, null);
-            await acc.SetUserRolesAsync("billing", u.Id, new[] { "SuperAdmin" }, null);
-        }
-        var r = await _h.Anonymous().PostAsJsonAsync("/api/auth/login", new { email = "other@example.com", password = Password });
         Assert.Equal(HttpStatusCode.Unauthorized, r.StatusCode);
     }
 
@@ -87,37 +66,37 @@ public class AuthTests : IDisposable
     }
 
     [Fact]
-    public async Task Netrokona_database_has_no_user_or_password_tables()
+    public async Task Accounts_live_in_the_one_application_database()
     {
-        _ = _h.Anonymous();   // force startup (creates both databases)
+        _ = _h.Anonymous();   // force startup (creates the database)
         await using var conn = new SqliteConnection("Data Source=" + _h.NetrokonaDb + ";Mode=ReadOnly");
         await conn.OpenAsync();
         var cmd = conn.CreateCommand();
         cmd.CommandText = "select name from sqlite_master where type='table'";
         var tables = new List<string>();
         await using (var rd = await cmd.ExecuteReaderAsync()) while (await rd.ReadAsync()) tables.Add(rd.GetString(0));
-        Assert.DoesNotContain(tables, t => t.Contains("User", StringComparison.OrdinalIgnoreCase) || t.Contains("Role", StringComparison.OrdinalIgnoreCase) || t.Contains("Password", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains("Users", tables);
+        Assert.Contains("Roles", tables);
         Assert.Contains("Submissions", tables);
+        Assert.DoesNotContain("Applications", tables);       // no multi-application layer any more
+        Assert.DoesNotContain("UserApplications", tables);
     }
 
     [Fact]
-    public async Task Superadmin_revoking_membership_ends_the_session_immediately()
+    public async Task Deactivating_an_account_ends_its_session_immediately_but_keeps_the_account()
     {
         await _h.CreateMember("boss@example.com", "SuperAdmin");
         var ed = await _h.CreateMember("ed@example.com", "Editor");
         var edClient = await _h.LoginAs("ed@example.com");
         Assert.Equal(HttpStatusCode.OK, (await edClient.GetAsync("/api/admin/content")).StatusCode);
-        // warm the (short) access cache, then revoke through the API
         var boss = await _h.LoginAs("boss@example.com");
         Assert.Equal(HttpStatusCode.NoContent, (await boss.DeleteAsync($"/api/admin/members/{ed.Id}")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await edClient.GetAsync("/api/admin/content")).StatusCode);
-        Assert.Equal(1, await CountUsers(ed.Email));   // the global account still exists
-    }
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _h.Anonymous().PostAsJsonAsync("/api/auth/login", new { email = "ed@example.com", password = Password })).StatusCode);
+        Assert.Equal(2, await _h.CountUsers());   // nothing was deleted
 
-    private async Task<int> CountUsers(string email)
-    {
-        using var s = _h.Services.CreateScope();
-        return (await s.ServiceProvider.GetRequiredService<IdentityService>().FindByEmailAsync(email)) is null ? 0 : 1;
+        Assert.Equal(HttpStatusCode.NoContent, (await boss.PostAsync($"/api/admin/members/{ed.Id}/activate", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await (await _h.LoginAs("ed@example.com")).GetAsync("/api/admin/content")).StatusCode);
     }
 }
 
@@ -143,31 +122,5 @@ public class RateLimitTests
         for (var i = 0; i < 4; i++) codes.Add((await c.PostAsync("/api/public/submissions", SubmissionForm(NewPlace("Unique place number " + i)))).StatusCode);
         Assert.Equal(2, codes.Count(x => x == HttpStatusCode.Created));
         Assert.Equal(2, codes.Count(x => x == HttpStatusCode.TooManyRequests));
-    }
-}
-
-public class SsoTests
-{
-    private const string Key = "unit-test-signing-key-0123456789-abcdef";
-
-    [Fact]
-    public async Task Bearer_token_for_this_app_works_and_token_for_another_app_is_rejected()
-    {
-        using var h = new Host(new() { ["Auth:Sso:Enabled"] = "true", ["Auth:Sso:SigningKey"] = Key });
-        var u = await h.CreateMember("sso@example.com", "Editor");
-        var outsider = await h.CreateGlobalUser("noapp@example.com");
-        var tokens = new TokenService(new TokenOptions { SigningKey = Key });
-        AppAccess Fake(User x) => new(x.Id, x.FullName, x.Email, x.SecurityStamp, new List<string>(), new HashSet<string>());
-
-        HttpClient With(string t) { var c = h.Anonymous(); c.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", t); return c; }
-        var ok = await With(tokens.Issue("netrokona", Fake(new User { Id = u.Id, FullName = u.FullName, Email = u.Email, SecurityStamp = u.SecurityStamp }))).GetAsync("/api/auth/me");
-        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
-        Assert.Contains("content.edit", (await Json(ok)).GetProperty("permissions").EnumerateArray().Select(x => x.GetString()));
-
-        var wrongAudience = await With(tokens.Issue("other-app", Fake(new User { Id = u.Id, FullName = "x", Email = "x@x.com", SecurityStamp = u.SecurityStamp }))).GetAsync("/api/auth/me");
-        Assert.Equal(HttpStatusCode.Unauthorized, wrongAudience.StatusCode);
-
-        var notMember = await With(tokens.Issue("netrokona", Fake(new User { Id = outsider.Id, FullName = "x", Email = "x@x.com", SecurityStamp = outsider.SecurityStamp }))).GetAsync("/api/auth/me");
-        Assert.Equal(HttpStatusCode.Unauthorized, notMember.StatusCode);   // valid token, but no Netrokona membership
     }
 }

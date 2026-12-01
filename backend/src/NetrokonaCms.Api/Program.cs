@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using NetrokonaCms.Api.Data;
 using NetrokonaCms.Api.Security;
 using NetrokonaCms.Api.Services;
-using SharedIdentity.Core;
+
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -20,7 +20,7 @@ builder.Services.Configure<FormOptions>(o => o.MultipartBodyLengthLimit = 31_000
 builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = 31_000_000);
 builder.Services.AddHttpContextAccessor();
 
-// --- two separate databases: shared identity (users/apps/roles/permissions) and this application's business data
+// --- one database for everything: content, submissions, comments, audit AND staff accounts/roles/permissions
 // (settings are resolved lazily from the final IConfiguration, so every config source/override is honoured)
 builder.Services.AddDbContext<NetrokonaDbContext>((sp, o) =>
 {
@@ -29,12 +29,12 @@ builder.Services.AddDbContext<NetrokonaDbContext>((sp, o) =>
     if ((c["Database:Provider"] ?? "MySql").Equals("Sqlite", StringComparison.OrdinalIgnoreCase)) o.UseSqlite(cs);
     else o.UseMySql(cs, new MySqlServerVersion(new Version(8, 0, 36)));
 });
-builder.Services.AddSharedIdentity(sp =>
+builder.Services.AddSingleton(sp => new IdentityOptions
 {
-    var c = sp.GetRequiredService<IConfiguration>();
-    return (c.GetConnectionString("SharedIdentity") ?? throw new InvalidOperationException("ConnectionStrings:SharedIdentity is not configured."),
-            c["Database:Provider"] ?? "MySql", o => o.RequireConfirmedEmail = c.GetValue("Auth:RequireConfirmedEmail", true));
+    RequireConfirmedEmail = sp.GetRequiredService<IConfiguration>().GetValue("Auth:RequireConfirmedEmail", true),
 });
+builder.Services.AddScoped<AccessService>();
+builder.Services.AddScoped<IdentityService>();
 
 builder.Services.AddNetrokonaAuth(builder.Environment);
 
@@ -69,6 +69,23 @@ builder.Services.AddRateLimiter(o =>
 
 var app = builder.Build();
 
+// Admin commands (`dotnet run -- create-user ...`): run against the configured database and exit.
+if (Cli.IsCommand(args))
+{
+    var provider = app.Configuration["Database:Provider"] ?? "MySql";
+    if (args[0] == "migrate")   // create/upgrade the tables first, then seed roles
+    {
+        Environment.ExitCode = await Cli.RunAsync(app.Services, args);
+        if (Environment.ExitCode == 0) await Initializer.RunAsync(app.Services, app.Configuration, provider, app.Logger);
+    }
+    else
+    {
+        await Initializer.RunAsync(app.Services, app.Configuration, provider, app.Logger);
+        Environment.ExitCode = await Cli.RunAsync(app.Services, args);
+    }
+    return;
+}
+
 if (app.Configuration.GetValue("Proxy:Enabled", false))   // behind nginx/IIS: trust X-Forwarded-For for rate limiting and IP hashing
     app.UseForwardedHeaders(new ForwardedHeadersOptions { ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto });
 
@@ -101,13 +118,12 @@ app.Use(async (ctx, next) =>
 if (app.Environment.IsProduction()) app.UseHsts();
 
 // --- CSRF defence for cookie-authenticated mutations: SameSite=Strict cookie + a custom header that a cross-site
-//     form/page cannot send (CORS is not enabled). Bearer (SSO) requests carry no ambient credentials and are exempt.
+//     form/page cannot send (CORS is not enabled).
 app.Use(async (ctx, next) =>
 {
     var m = ctx.Request.Method;
     var guarded = ctx.Request.Path.StartsWithSegments("/api/admin") || ctx.Request.Path.StartsWithSegments("/api/auth");
     if (guarded && !(HttpMethods.IsGet(m) || HttpMethods.IsHead(m) || HttpMethods.IsOptions(m))
-        && !ctx.Request.Headers.Authorization.ToString().StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
         && ctx.Request.Headers["X-Requested-With"] != "NetrokonaWeb")
     {
         ctx.Response.StatusCode = 400;
@@ -128,45 +144,32 @@ app.Run();
 
 public partial class Program { }
 
-/// <summary>Idempotent startup: prepare databases, register this application (permissions + roles) in the shared
-/// identity database, and optionally grant SuperAdmin to an EXISTING global user. It never creates user accounts.</summary>
+/// <summary>Idempotent startup: prepare the database, create missing permissions and built-in roles, and optionally
+/// grant SuperAdmin to an existing account (Bootstrap:SuperAdminEmail) while nobody holds it yet.</summary>
 public static class Initializer
 {
     public static async Task RunAsync(IServiceProvider sp, IConfiguration cfg, string provider, ILogger log)
     {
-        if (cfg.GetValue("Auth:Sso:Enabled", false) && (cfg["Auth:Sso:SigningKey"] ?? "").Length < 32)
-            throw new InvalidOperationException("Auth:Sso:SigningKey must be at least 32 characters when SSO is enabled.");
         using var scope = sp.CreateScope();
-        var shared = scope.ServiceProvider.GetRequiredService<SharedIdentityDbContext>();
         var db = scope.ServiceProvider.GetRequiredService<NetrokonaDbContext>();
-        var sqlite = provider.Equals("Sqlite", StringComparison.OrdinalIgnoreCase);
 
-        if (sqlite) { await shared.Database.EnsureCreatedAsync(); await db.Database.EnsureCreatedAsync(); }
-        else
-        {
-            // Schema changes of the SHARED database are owned by the identity project (`SharedIdentity.Cli migrate`);
-            // the flag below is a development convenience only.
-            if (cfg.GetValue("Database:MigrateSharedIdentity", false)) await shared.Database.MigrateAsync();
-            if (cfg.GetValue("Database:MigrateOnStartup", false)) await db.Database.MigrateAsync();
-        }
+        if (provider.Equals("Sqlite", StringComparison.OrdinalIgnoreCase)) await db.Database.EnsureCreatedAsync();
+        else if (cfg.GetValue("Database:MigrateOnStartup", false)) await db.Database.MigrateAsync();
 
-        var access = scope.ServiceProvider.GetRequiredService<ApplicationAccessService>();
-        await access.EnsureApplicationAsync(NetrokonaApp.Definition);
+        var access = scope.ServiceProvider.GetRequiredService<AccessService>();
+        await access.EnsureRolesAsync(NetrokonaApp.Permissions, NetrokonaApp.Roles);
 
         var email = cfg["Bootstrap:SuperAdminEmail"];
         if (string.IsNullOrWhiteSpace(email)) return;
-        var members = await access.ListMembersAsync(NetrokonaApp.Key);
-        if (members.Any(m => m.MembershipActive && m.Roles.Contains("SuperAdmin"))) return;
-        var ids = scope.ServiceProvider.GetRequiredService<IdentityService>();
-        var user = await ids.FindByEmailAsync(email);
+        if ((await access.ListMembersAsync()).Any(m => m.IsActive && m.Roles.Contains("SuperAdmin"))) return;
+        var user = await scope.ServiceProvider.GetRequiredService<IdentityService>().FindByEmailAsync(email);
         if (user is null)
         {
-            log.LogWarning("Bootstrap:SuperAdminEmail {Email} has no global account. Create it in the central identity system " +
-                           "(SharedIdentity.Cli create-user) - this application never creates user accounts.", email);
+            log.LogWarning("Bootstrap:SuperAdminEmail {Email} has no account yet. Create it with " +
+                           "`dotnet run -- create-user --name \"…\" --email {Email} --role SuperAdmin`.", email, email);
             return;
         }
-        await access.AssignUserAsync(NetrokonaApp.Key, user.Id, null);
-        await access.SetUserRolesAsync(NetrokonaApp.Key, user.Id, new[] { "SuperAdmin" }, null);
-        log.LogInformation("Granted Netrokona SuperAdmin to existing global user {Email}.", email);
+        await access.SetUserRolesAsync(user.Id, new[] { "SuperAdmin" }, null);
+        log.LogInformation("Granted SuperAdmin to {Email}.", email);
     }
 }
