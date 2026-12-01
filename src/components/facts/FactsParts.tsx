@@ -24,12 +24,16 @@ export const WikiIntro: React.FC<{ profile: WikiProfile; lines?: 3 | 4 | 5 }> = 
   const { language } = useLanguage();
   const bn = language === 'bn';
   const [open, setOpen] = useState(false);
-  const long = profile.extract.length > 260;
+  // English site: the English Wikipedia intro when the article has one, otherwise the Bangla text (labelled).
+  const english = !bn && profile.en ? profile.en : null;
+  const text = english ? english.extract : profile.extract;
+  const long = text.length > 260;
   const clamp = { 3: 'line-clamp-3', 4: 'line-clamp-4', 5: 'line-clamp-5' }[lines];
   return (
     <div className="space-y-1.5">
-      <p lang="bn" className={`text-[13px] sm:text-sm leading-relaxed text-slate-700 dark:text-slate-200 whitespace-pre-line ${open ? '' : clamp}`}>
-        {profile.extract}
+      {!bn && !english && <p className="text-[11px] font-semibold text-slate-400">From Bangla Wikipedia (no English article yet):</p>}
+      <p lang={english ? 'en' : 'bn'} className={`text-[13px] sm:text-sm leading-relaxed text-slate-700 dark:text-slate-200 whitespace-pre-line ${open ? '' : clamp}`}>
+        {text}
       </p>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         {long && (
@@ -38,7 +42,7 @@ export const WikiIntro: React.FC<{ profile: WikiProfile; lines?: 3 | 4 | 5 }> = 
           </button>
         )}
         <a
-          href={profile.url}
+          href={english ? english.url : profile.url}
           target="_blank"
           rel="noopener noreferrer"
           className="inline-flex items-center gap-1 py-1 text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-emerald-700 dark:hover:text-emerald-300"

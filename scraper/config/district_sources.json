@@ -40,6 +40,12 @@
       "rani-khong-church": "Ranikhong mission"
     }
   },
+  "heritage": {
+    "riverCategory": "বিষয়শ্রেণী:নেত্রকোণা জেলার নদী",
+    "extraRivers": ["সোমেশ্বরী নদী", "কংস নদী", "ধনু নদী", "মগড়া নদী"],
+    "peopleList": "নেত্রকোণা জেলার ব্যক্তিবর্গের তালিকা",
+    "literatureTopics": ["মৈমনসিংহ গীতিকা", "কাজলরেখা", "চর্যাপদ", "জারি গান", "ভাটিয়ালি"]
+  },
   "banglapedia": {
     "url": "https://en.banglapedia.org/index.php/Netrokona_District"
   },

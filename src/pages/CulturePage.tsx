@@ -4,6 +4,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { CULTURE_DATA } from '../data/culture';
 import { Breadcrumb } from '../components/common/Breadcrumb';
 import { SectionHeader } from '../components/common/SectionHeader';
+import { WikiHeritageSections } from '../components/culture/WikiHeritage';
 
 export const CulturePage: React.FC = () => {
   const { language } = useLanguage();
@@ -77,6 +78,9 @@ export const CulturePage: React.FC = () => {
           </div>
         ))}
       </div>
+
+      {/* Scraped from bn.wikipedia (scraper/node/district_sources.mjs heritage) */}
+      <WikiHeritageSections />
     </div>
   );
 };

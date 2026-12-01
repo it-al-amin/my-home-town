@@ -27,9 +27,15 @@
     "profiles": {
       "ok": true,
       "file": "wiki-profiles.json",
-      "lastSuccess": "2026-11-24T11:25:54.552Z",
-      "lastAttempt": "2026-11-24T11:25:54.552Z"
+      "lastSuccess": "2026-12-01T05:36:03.198Z",
+      "lastAttempt": "2026-12-01T05:36:03.198Z"
+    },
+    "heritage": {
+      "ok": true,
+      "file": "wiki-heritage.json",
+      "lastSuccess": "2026-12-01T05:47:40.938Z",
+      "lastAttempt": "2026-12-01T05:47:40.938Z"
     }
   },
-  "updatedAt": "2026-11-24T11:26:14.301Z"
+  "updatedAt": "2026-12-01T05:55:10.545Z"
 }

@@ -58,6 +58,12 @@ jobs:
         continue-on-error: true
         run: node scraper/node/district_sources.mjs
 
+      # Village names per union from the Union Parishad portals (*.netrokona.gov.bd). A portal that is down
+      # keeps its previous village list.
+      - name: Scrape union village lists
+        continue-on-error: true
+        run: node scraper/node/union_villages.mjs
+
       - name: Frontend build check
         run: npm ci && npm run build
 
@@ -65,7 +71,7 @@ jobs:
         run: |
           git config user.name "netrokona-scraper-bot"
           git config user.email "actions@users.noreply.github.com"
-          git add src/data/aggregated scraper/storage/pending scraper/storage/approved \
+          git add src/data/aggregated src/data/geo/villages scraper/storage/pending scraper/storage/approved \
                   scraper/storage/rejected scraper/storage/state scraper/storage/reports
           if git diff --cached --quiet; then
             echo "No changes to commit."
