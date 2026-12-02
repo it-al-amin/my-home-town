@@ -8,8 +8,8 @@ export default defineConfig({
   // The API is same-origin from the browser's point of view (HttpOnly SameSite=Strict cookie, no CORS needed).
   server: {
     proxy: {
-      '/api': { target: process.env.API_PROXY ?? 'http://localhost:5080', changeOrigin: false },
-      '/media': { target: process.env.API_PROXY ?? 'http://localhost:5080', changeOrigin: false },
+      '/api': { target: process.env.API_PROXY ?? 'http://localhost:5080', changeOrigin: false, secure: false },
+      '/media': { target: process.env.API_PROXY ?? 'http://localhost:5080', changeOrigin: false, secure: false },
     },
   },
 })

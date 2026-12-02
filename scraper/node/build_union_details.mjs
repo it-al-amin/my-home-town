@@ -11,7 +11,7 @@ import { simplifyRing, round } from './geometry.mjs';
 
 const UA = 'NetrokonaPortalBot/1.0 (community info aggregator)';
 const [, , SHP] = process.argv;
-const unions = JSON.parse(fs.readFileSync('src/data/geo/union-boundaries.json', 'utf8'));
+const unions = JSON.parse(fs.readFileSync('frontend/src/data/geo/union-boundaries.json', 'utf8'));
 
 const BANGLAPEDIA = {
   'netrokona-sadar': 'Netrokona_Sadar_Upazila',
@@ -115,9 +115,9 @@ if (SHP) {
     entry(hit.upazilaId, hit.name).settlements = (entry(hit.upazilaId, hit.name).settlements || 0) + 1;
     kept++;
   }
-  fs.mkdirSync('src/data/geo/settlements', { recursive: true });
+  fs.mkdirSync('frontend/src/data/geo/settlements', { recursive: true });
   for (const [id, data] of Object.entries(byUpazila)) {
-    const f = `src/data/geo/settlements/${id}.json`;
+    const f = `frontend/src/data/geo/settlements/${id}.json`;
     fs.writeFileSync(f, JSON.stringify(data));
     console.log(`  ${f}: ${(fs.statSync(f).size / 1024).toFixed(0)} KB`);
   }
@@ -125,6 +125,6 @@ if (SHP) {
 }
 
 for (const list of Object.values(details)) for (const d of Object.values(list)) d.villages.sort((a, b) => a.en.localeCompare(b.en));
-const OUT = 'src/data/aggregated/district/union-details.json';
+const OUT = 'frontend/src/data/aggregated/district/union-details.json';
 fs.writeFileSync(OUT, JSON.stringify({ fetchedAt: new Date().toISOString(), census: 2011, unions: details }, null, 1));
 console.log(`wrote ${OUT}`);

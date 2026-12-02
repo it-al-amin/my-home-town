@@ -25,8 +25,8 @@ const UA = 'NetrokonaPortalBot/1.0 (community information portal; respects robot
 const API_HOST = 'https://netrokona.gov.bd';
 const UNION_LEVEL = '626a41e552093d4768e64b15'; // "union_level" office level of the national portal
 const UNION_PORTAL_TYPE = '6915c8c02d68425160fc40ee'; // office type "ইউনিয়ন পোর্টাল"
-const OUT_DIR = 'src/data/geo/villages';
-const BOUNDARIES = JSON.parse(fs.readFileSync('src/data/geo/union-boundaries.json', 'utf8'));
+const OUT_DIR = 'frontend/src/data/geo/villages';
+const BOUNDARIES = JSON.parse(fs.readFileSync('frontend/src/data/geo/union-boundaries.json', 'utf8'));
 const UPAZILA_IDS = {
   'NETROKONA SADAR': 'netrokona-sadar', DURGAPUR: 'durgapur', KALMAKANDA: 'kalmakanda', ATPARA: 'atpara', KHALIAJURI: 'khaliajuri',
   MOHANGANJ: 'mohanganj', BARHATTA: 'barhatta', KENDUA: 'kendua', MADAN: 'madan', PURBADHALA: 'purbadhala',

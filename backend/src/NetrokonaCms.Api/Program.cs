@@ -19,15 +19,29 @@ builder.Services.AddControllers().AddJsonOptions(o =>
 builder.Services.Configure<FormOptions>(o => o.MultipartBodyLengthLimit = 31_000_000);
 builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = 31_000_000);
 builder.Services.AddHttpContextAccessor();
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSwaggerGen(c => c.CustomSchemaIds(t => t.FullName?.Replace('+', '.')));
 
 // --- one database for everything: content, submissions, comments, audit AND staff accounts/roles/permissions
-// (settings are resolved lazily from the final IConfiguration, so every config source/override is honoured)
-builder.Services.AddDbContext<NetrokonaDbContext>((sp, o) =>
+// (settings are resolved lazily from the final IConfiguration, so every config source/override is honoured)S
+// Database:Provider selects MySql (default) or Sqlite (local development).
+builder.Services.AddDbContext<NetrokonaDbContext>((sp, options) =>
 {
-    var c = sp.GetRequiredService<IConfiguration>();
-    var cs = c.GetConnectionString("Netrokona") ?? throw new InvalidOperationException("ConnectionStrings:Netrokona is not configured.");
-    if ((c["Database:Provider"] ?? "MySql").Equals("Sqlite", StringComparison.OrdinalIgnoreCase)) o.UseSqlite(cs);
-    else o.UseMySql(cs, new MySqlServerVersion(new Version(8, 0, 36)));
+    var configuration = sp.GetRequiredService<IConfiguration>();
+
+    var connectionString = configuration.GetConnectionString("Netrokona")
+        ?? throw new InvalidOperationException(
+            "ConnectionStrings:Netrokona is not configured.");
+
+    var provider = configuration["Database:Provider"] ?? "MySql";
+    if (provider.Equals("Sqlite", StringComparison.OrdinalIgnoreCase))
+        options.UseSqlite(connectionString);
+    else
+        options.UseMySql(
+            connectionString,
+            new MySqlServerVersion(new Version(8, 0, 36)),
+            mysql => mysql.EnableRetryOnFailure()
+        );
 });
 builder.Services.AddSingleton(sp => new IdentityOptions
 {
@@ -112,10 +126,23 @@ app.Use(async (ctx, next) =>
     h["X-Content-Type-Options"] = "nosniff";
     h["X-Frame-Options"] = "DENY";
     h["Referrer-Policy"] = "no-referrer";
-    if (!ctx.Response.Headers.ContainsKey("Content-Security-Policy")) h["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'";
+    // Swagger UI (Development only) needs its own scripts/styles, so it is left out of the strict CSP.
+    if (!ctx.Request.Path.StartsWithSegments("/swagger") && !ctx.Response.Headers.ContainsKey("Content-Security-Policy"))
+        h["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'";
     await next();
 });
 if (app.Environment.IsProduction()) app.UseHsts();
+
+if (app.Environment.IsDevelopment())
+{
+    app.UseSwagger();
+    app.UseSwaggerUI(c =>
+    {
+        c.SwaggerEndpoint("/swagger/v1/swagger.json", "Netrokona CMS API v1");
+        // "Try it out" must pass the CSRF check below for /api/admin and /api/auth mutations
+        c.UseRequestInterceptor("(req) => { req.headers['X-Requested-With'] = 'NetrokonaWeb'; return req; }");
+    });
+}
 
 // --- CSRF defence for cookie-authenticated mutations: SameSite=Strict cookie + a custom header that a cross-site
 //     form/page cannot send (CORS is not enabled).

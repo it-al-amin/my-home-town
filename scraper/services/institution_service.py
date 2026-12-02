@@ -26,7 +26,7 @@ from .storage_service import read_json, write_json_atomic
 ROOT = Path(__file__).resolve().parent.parent
 BOUNDARY_FILE = ROOT / "config" / "upazila_boundaries.json"
 PHOTO_OVERRIDES = ROOT / "config" / "institution_photos.json"
-OUT_FILE = ROOT.parent / "src" / "data" / "aggregated" / "institutions" / "institutions.json"
+OUT_FILE = ROOT.parent / "frontend" / "src" / "data" / "aggregated" / "institutions" / "institutions.json"
 UA = "NetrokonaPortalBot/1.0 (community info aggregator)"
 OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"]
 COMMONS = "https://commons.wikimedia.org/w/api.php"

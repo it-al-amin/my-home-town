@@ -7,7 +7,7 @@ No database, no API server, no paid service.
 ```
 sources.json ─► extractors ─► normalise ─► relevance filter ─► dedup ─► storage/pending
                                                                           │  (CLI review)
-                              src/data/aggregated/*.json ◄─ export ◄─ storage/approved
+                              frontend/src/data/aggregated/*.json ◄─ export ◄─ storage/approved
 ```
 
 ## Setup
@@ -31,7 +31,7 @@ Python 3.9+ (CI uses 3.11).
 | `python scraper/scraper.py --category news` | Enabled sources of a category (`news`/`government`) |
 | `python scraper/scraper.py --all` | All enabled sources → new records go to `pending` |
 | `python scraper/scraper.py --dry-run` | Fetch + score, print candidates, **write nothing** |
-| `python scraper/scraper.py --export-json` | Approved records → `src/data/aggregated/` |
+| `python scraper/scraper.py --export-json` | Approved records → `frontend/src/data/aggregated/` |
 
 ## Editorial review
 
@@ -70,13 +70,13 @@ Politeness: robots.txt is honoured, 1.5 s delay between requests, own user agent
 Score = district in title (+50) / dateline (+45) / opening text (+30) / repeated mentions, plus upazila and landmark evidence.
 A story that mentions Netrokona only in passing is capped at 35 and rejected. Ambiguous names (Durgapur, Madan) count only when the district is also present. Government sites on `all_content_is_local` start at 60.
 
-## Public JSON (`src/data/aggregated/`)
+## Public JSON (`frontend/src/data/aggregated/`)
 
 `news/latest.json`, `news/archive.json`, `notices/{government-notices,recruitment,tenders}.json`,
 `updates/{education,health,agriculture,culture}.json`, `sources/sources.json`, `metadata/scraping-status.json`.
-(Placed under `aggregated/` to avoid clashing with the existing `src/data/news.ts`.) Generated files; don't hand-edit.
+(Placed under `aggregated/` to avoid clashing with the existing `frontend/src/data/news.ts`.) Generated files; don't hand-edit.
 
-Record schema (TypeScript: `src/types/aggregated.ts`):
+Record schema (TypeScript: `frontend/src/types/aggregated.ts`):
 
 ```json
 {
@@ -95,13 +95,13 @@ Record schema (TypeScript: `src/types/aggregated.ts`):
 
 ## Automation
 
-`.github/workflows/scrape.yml` runs daily (edit the cron for weekly), runs tests, scrapes (failures tolerated), exports approved records, builds the frontend, and commits `src/data/aggregated` + `scraper/storage/{pending,approved,rejected,state,reports}` only if something changed. Enable via *Settings → Actions → General → Workflow permissions: Read and write*. Trigger manually from the Actions tab (`workflow_dispatch`).
+`.github/workflows/scrape.yml` runs daily (edit the cron for weekly), runs tests, scrapes (failures tolerated), exports approved records, builds the frontend, and commits `frontend/src/data/aggregated` + `scraper/storage/{pending,approved,rejected,state,reports}` only if something changed. Enable via *Settings → Actions → General → Workflow permissions: Read and write*. Trigger manually from the Actions tab (`workflow_dispatch`).
 Review happens locally: pull, run `--review`, `--export-json`, commit, push.
 
 ## District profile & real photos (`node/district_sources.mjs`)
 
 A separate Node script (no review queue: it collects reference data and photos, not news) refreshes
-`src/data/aggregated/district/*.json`. It runs daily in the same workflow.
+`frontend/src/data/aggregated/district/*.json`. It runs daily in the same workflow.
 
 ```bash
 node scraper/node/district_sources.mjs                 # all four sources

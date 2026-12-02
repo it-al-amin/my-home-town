@@ -1,32 +1,32 @@
-# React + TypeScript + Vite
+# Our Netrokona
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+| Folder | What | Stack |
+|---|---|---|
+| [`frontend/`](frontend/) | Public site and `/admin` UI | React + TypeScript + Vite |
+| [`backend/`](backend/) | CMS API (content, submissions, comments, staff accounts) | ASP.NET Core 8 + MySQL |
+| [`scraper/`](scraper/) | Data scrapers that write JSON into `frontend/src/data/` | Python + Node |
 
-Currently, two official plugins are available:
+## Run locally
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+Start each app in its own terminal.
 
-## React Compiler
+**Backend** (http://localhost:5080, Swagger at https://localhost:7131/swagger)
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```powershell
+cd backend/src/NetrokonaCms.Api
+dotnet run -- migrate        # first time, and after new migrations
+dotnet run                   # or F5 in Visual Studio
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+**Frontend** (http://localhost:5173)
+
+```powershell
+cd frontend
+npm install                  # first time
+npm run dev
+```
+
+In development, Vite forwards `/api` and `/media` to the backend at `http://localhost:5080`.
+To point it elsewhere, set `API_PROXY`, for example `$env:API_PROXY="https://localhost:7131"`.
+
+More detail: [backend/README.md](backend/README.md), [scraper/README.md](scraper/README.md).

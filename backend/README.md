@@ -53,7 +53,7 @@ Staff accounts (`/api/admin/members`, permission `members.manage`): `GET` list Â
 
 `ConnectionStrings:Netrokona` (MySQL), `Database:Provider` (`MySql` default | `Sqlite`), `Database:MigrateOnStartup`,
 `Security:IpHashKey`, `Auth:RequireConfirmedEmail`, `Bootstrap:SuperAdminEmail`, `Proxy:Enabled` (set behind nginx/IIS), `Uploads:*`, `RateLimiting:*`.
-Use environment variables / user-secrets, e.g. `ConnectionStrings__Netrokona`. `appsettings.Development.json` uses a local SQLite file in `backend/.data/` (git-ignored) so you can develop without MySQL.
+Use environment variables / user-secrets, e.g. `ConnectionStrings__Netrokona`. Local development uses the MySQL connection string in `appsettings.json`; keep real passwords in user-secrets.
 
 ## Run it
 
@@ -65,8 +65,8 @@ cd backend/src/NetrokonaCms.Api
 #    other commands:                   dotnet run -- set-roles --email a@b.com --role Editor   |   dotnet run -- users
 # 3. API
 ASPNETCORE_URLS=http://localhost:5080 dotnet run
-# 4. frontend (proxies /api and /media to the API; API_PROXY overrides the target)
-npm run dev
+# 4. frontend, in a second terminal (proxies /api and /media to the API; API_PROXY overrides the target)
+cd ../../../frontend && npm install && npm run dev
 ```
 Production: serve the built React app and the API from the **same origin** (reverse proxy `/api` and `/media`) so the strict cookie works; Vercel-only static hosting cannot host this API.
 Pages: `/login`, `/admin` (dashboard, content, submissions, members & roles, audit, `/admin/legacy` = the previous browser-only tools, now behind login), `/contribute`, `/track[/CODE]`.

@@ -33,7 +33,7 @@ if (!process.env.NODE_EXTRA_CA_CERTS && fs.existsSync(EXTRA_CA)) {
   process.exit(r.status ?? 1);
 }
 
-const OUT_DIR = 'src/data/aggregated/district';
+const OUT_DIR = 'frontend/src/data/aggregated/district';
 const CONFIG = JSON.parse(fs.readFileSync('scraper/config/district_sources.json', 'utf8'));
 const UA = 'NetrokonaPortalBot/1.0 (community information portal; respects robots.txt)';
 const GOV = 'https://netrokona.gov.bd';

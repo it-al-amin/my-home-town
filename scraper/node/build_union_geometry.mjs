@@ -9,10 +9,10 @@ import { simplifyRing, round } from './geometry.mjs';
 
 const [, , SRC] = process.argv;
 if (!SRC) throw new Error('usage: node scraper/node/build_union_geometry.mjs <ADM4 geojson>');
-const OUT = 'src/data/geo/union-boundaries.json';
+const OUT = 'frontend/src/data/geo/union-boundaries.json';
 const TOLERANCE = 0.0004; // degrees (~40 m) - unions are drawn on their own at upazila scale
 
-const upazilas = JSON.parse(fs.readFileSync('src/data/geo/upazila-boundaries.json', 'utf8'));
+const upazilas = JSON.parse(fs.readFileSync('frontend/src/data/geo/upazila-boundaries.json', 'utf8'));
 const inRing = ([x, y], r) => {
   let c = false;
   for (let i = 0, j = r.length - 1; i < r.length; j = i++) {

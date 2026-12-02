@@ -12,7 +12,7 @@ from models.article import Article, now_iso
 from .storage_service import REPORT_FILE, Store, read_json, write_json_atomic
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
-PUBLIC_DIR = PROJECT_ROOT / "src" / "data" / "aggregated"
+PUBLIC_DIR = PROJECT_ROOT / "frontend" / "src" / "data" / "aggregated"
 
 NOTICE_FILES = {
     "government-notice": "notices/government-notices.json",

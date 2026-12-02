@@ -60,7 +60,7 @@ def main(argv=None) -> int:
     g.add_argument("--institutions", action="store_true",
                    help="build the education-institution directory (OpenStreetMap + Commons photos)")
     g.add_argument("--no-photos", action="store_true", help="with --institutions: skip photo lookup")
-    g.add_argument("--export-json", action="store_true", help="export APPROVED records to src/data/aggregated")
+    g.add_argument("--export-json", action="store_true", help="export APPROVED records to frontend/src/data/aggregated")
     r = p.add_argument_group("review")
     r.add_argument("--review", action="store_true", help="interactive review of pending records")
     r.add_argument("--pending", action="store_true", help="list pending records")
